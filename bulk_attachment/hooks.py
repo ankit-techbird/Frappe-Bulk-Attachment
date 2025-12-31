@@ -143,6 +143,9 @@ app_license = "mit"
 # 		"on_cancel": "method",
 # 		"on_trash": "method"
 # 	}
+    # "File": {
+    #     "after_insert": "bulk_attachment.utils.bulk_attach_file",
+    # }
 # }
 
 # Scheduled Tasks
