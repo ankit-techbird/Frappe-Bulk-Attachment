@@ -1,7 +1,6 @@
 // Copyright (c) 2025, Ankit Patil and contributors
 // For license information, please see license.txt
 
-
 frappe.ui.form.on('Bulk Attachment Setting', {
     onload(frm) {
         // Clear fields on fresh load

@@ -1,90 +1,116 @@
 from __future__ import unicode_literals
 import frappe
-from frappe import _
-from frappe.utils import nowdate, now_datetime, flt, cint, get_datetime, getdate
-from typing import Dict, List, Any, Optional
-import json
 import os
 import re
 
-def normalize(text):
-    return re.sub(r'\s+', ' ', text.lower().strip())
+ALLOWED_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
-def bulk_attach_file(doc, method):
-    
-    ALLOWED_IMAGE_EXTENSIONS = (".jpg",".jpeg",".png",".webp",".gif")
+def normalize_filename(text: str) -> str:
+    if not text:
+        return ""
+
+    text = text.lower()
+    text = re.sub(r"[_\-]", " ", text)
+    text = re.sub(r"[^a-z0-9\s]", " ", text)
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
+
+def is_image(file_name: str) -> bool:
+    return os.path.splitext(file_name or "")[1].lower() in ALLOWED_IMAGE_EXTENSIONS
+
+def file_already_attached(doc, doctype, name) -> bool:
+    return frappe.db.exists(
+        "File",
+        {
+            "file_url": doc.file_url,
+            "attached_to_doctype": doctype,
+            "attached_to_name": name,
+        }
+    )
+
+def bulk_attach_file(doc, method=None):
     # Ignore folders
     if doc.is_folder:
         return
 
-    # Normalize filename (without extension)
-    filename = os.path.splitext(doc.file_name or "")[0]
-    filename = normalize(filename)
+    # Skip if already attached
+    if doc.attached_to_doctype and doc.attached_to_name:
+        return
+
+    # Load settings
+    try:
+        settings = frappe.get_single("Bulk Attachment Setting")
+    except Exception:
+        return
+
+    
+    if not settings.target_doctype or not settings.match_field:
+        return
+
+
+    filename = normalize_filename(
+        os.path.splitext(doc.file_name or "")[0]
+    )
 
     if not filename:
         return
 
-	# ✅ Check if file is an image
-    file_ext = os.path.splitext(doc.file_name or "")[1].lower()
-    is_image = file_ext in ALLOWED_IMAGE_EXTENSIONS
+    # Image check
+    is_file_image = is_image(doc.file_name)
 
-    # ✅ Fetch SINGLE settings document
+    # Prepare fields
+    fields = ["name"]
+    if settings.attach_to_image:
+        fields.append("image")
+
+    # Fetch matching records
     try:
-        config = frappe.get_single("Bulk Attachment Setting")
-    except Exception:
-        return
-
-    target_doctype = config.target_doctype
-    match_field = config.match_field
-    attach_to_image = config.attached_to_image
-
-    if not target_doctype or not match_field:
-        return
-
-    try:
-        fields = ["name"]
-        if attach_to_image:
-            fields.append("image")
-
-        records = frappe.db.get_all(
-            target_doctype,
-            filters={match_field: ["like", f"%{filename}%"]},
+        records = frappe.get_all(
+            settings.target_doctype,
+            filters={
+                settings.match_field: ["like", f"%{filename}%"]
+            },
             fields=fields,
         )
     except Exception:
         frappe.log_error(
             frappe.get_traceback(),
-            "Bulk Attachment: Invalid Doctype or Match Field",
+            "Bulk Attachment: Invalid Doctype / Match Field"
         )
         return
 
     if not records:
         return
 
-    meta = frappe.get_meta(target_doctype)
-    has_image_field = bool(meta.get_field("image"))
+    meta = frappe.get_meta(settings.target_doctype)
+    has_image_field = meta.has_field("image")
 
     for record in records:
         try:
-            # ✅ Always attach file
+            # Prevent duplicate attachment (OPTIONAL)
+            if settings.prevent_duplicate:
+                if file_already_attached(doc, settings.target_doctype, record.name):
+                    continue
+
+            # Attach file
             frappe.db.set_value(
                 "File",
                 doc.name,
                 {
-                    "attached_to_doctype": target_doctype,
+                    "attached_to_doctype": settings.target_doctype,
                     "attached_to_name": record.name,
                 },
             )
 
-            # ✅ Set image ONLY if checkbox is checked
+            # Set image field (optional)
             if (
-                attach_to_image
-				and is_image
+                settings.attach_to_image
+                and is_file_image
                 and has_image_field
                 and not record.get("image")
             ):
                 frappe.db.set_value(
-                    target_doctype,
+                    settings.target_doctype,
                     record.name,
                     "image",
                     doc.file_url,
@@ -93,7 +119,5 @@ def bulk_attach_file(doc, method):
         except Exception:
             frappe.log_error(
                 frappe.get_traceback(),
-                f"Bulk Attachment Failed → {target_doctype} : {record.name}",
+                f"Bulk Attachment Failed → {settings.target_doctype} : {record.name}"
             )
-
-    frappe.db.commit()

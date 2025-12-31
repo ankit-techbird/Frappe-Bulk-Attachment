@@ -9,7 +9,8 @@
   "target_doctype",
   "attached_to_image",
   "column_break_ygtj",
-  "match_field"
+  "match_field",
+  "prevent_duplicate"
  ],
  "fields": [
   {
@@ -37,13 +38,19 @@
    "fieldname": "match_field",
    "fieldtype": "Select",
    "label": "Match Field"
+  },
+  {
+   "default": "0",
+   "fieldname": "prevent_duplicate",
+   "fieldtype": "Check",
+   "label": "Prevent Duplicate Attachment"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2025-12-30 11:50:32.078297",
+ "modified": "2025-12-31 13:09:45.669429",
  "modified_by": "Administrator",
  "module": "Bulk Attachment",
  "name": "Bulk Attachment Setting",
